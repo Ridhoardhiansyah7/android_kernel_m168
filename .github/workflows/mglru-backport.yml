@@ -1,0 +1,259 @@
+name: MGLRU Backport
+
+# Applies a commit range from a reference repo onto this repo.
+#
+#   - Your repo keeps the kernel at the repo ROOT (mm/vmscan.c).
+#   - The reference repo keeps it in a subdirectory (kernel-4.14/mm/vmscan.c).
+#
+# Only changes under the reference kernel dir are taken from each commit
+# (path-limited format-patch) and the leading "kernel-4.14/" is stripped with
+# "git am -p2", so paths map to the repo root. Commits that touch nothing
+# under the kernel dir (for example edits to the workflow file) are skipped.
+#
+# The range is first_commit (inclusive) .. last_commit (empty = branch tip).
+#
+# On a conflict the conflicted files (with markers) are committed and pushed,
+# so you can fix them in the GitHub web editor. Then rerun with first_commit
+# set to the SHA printed in the run summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_branch:
+        description: "Branch the work branch is created from (first run only)"
+        default: MGLRU
+      work_branch:
+        description: "Branch that receives the commits"
+        default: MGLRU-test
+      ref_repo:
+        description: "Reference repo that already has MGLRU"
+        default: https://github.com/Ridhoardhiansyah7/bsp_realme_c11_2021_4.14_kernel
+      ref_branch:
+        description: "Reference branch"
+        default: MGLRU
+      ref_kernel_dir:
+        description: "Kernel directory INSIDE the reference repo (empty or . = repo root)"
+        default: kernel-4.14
+      first_commit:
+        description: "First commit to apply (inclusive). After a conflict, set this to the next SHA from the summary"
+        default: 46ca6e6394ac17964bbacf16327e99821c326f52
+      last_commit:
+        description: "Last commit to apply (inclusive). Empty = newest commit of the reference branch"
+        required: false
+        default: "fa2f3a3c73ee4c490466a9c32d16a74a46b6b1d5"
+      dry_run:
+        description: "Only list the commits that would be applied, push nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  mglru:
+    runs-on: ubuntu-latest
+    # No working-directory default here: git must run at the repo root
+    env:
+      BASE: ${{ inputs.base_branch }}
+      WORK: ${{ inputs.work_branch }}
+      REF_REPO: ${{ inputs.ref_repo }}
+      REF_BRANCH: ${{ inputs.ref_branch }}
+      REF_KDIR: ${{ inputs.ref_kernel_dir }}
+      FIRST: ${{ inputs.first_commit }}
+      LAST: ${{ inputs.last_commit }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      # PAT with read access to the private reference repo (see repo secrets)
+      REF_TOKEN: ${{ secrets.REF_REPO_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_branch }}
+          fetch-depth: 0
+
+      - name: Prepare work branch and reference remote
+        run: |
+          git config user.name "mglru-bot"
+          git config user.email "mglru-bot@users.noreply.github.com"
+          mkdir -p "$RUNNER_TEMP/out"
+
+          if git ls-remote --exit-code --heads origin "$WORK" >/dev/null 2>&1; then
+            echo "Work branch '$WORK' exists, continuing from it"
+            git checkout -B "$WORK" "origin/$WORK"
+          else
+            echo "Creating work branch '$WORK' from '$BASE'"
+            git checkout -B "$WORK"
+          fi
+
+          if [ -z "$REF_TOKEN" ]; then
+            echo "ERROR: secret REF_REPO_TOKEN is empty or missing"
+            echo "The reference repo is private and the default GITHUB_TOKEN cannot read it"
+            exit 1
+          fi
+
+          # The remote URL stays clean, the token is only passed for this fetch
+          git remote add ref "$REF_REPO" 2>/dev/null || git remote set-url ref "$REF_REPO"
+          B64=$(printf 'x-access-token:%s' "$REF_TOKEN" | base64 -w0)
+          echo "::add-mask::$B64"
+
+          # actions/checkout already sets an Authorization header for github.com
+          # (GITHUB_TOKEN). The empty -c value clears it so only the PAT is sent.
+          echo "Fetching reference branch (this can take a few minutes)"
+          git \
+            -c "http.https://github.com/.extraheader=" \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $B64" \
+            fetch --no-tags ref "+refs/heads/$REF_BRANCH:refs/remotes/ref/$REF_BRANCH"
+
+      - name: Preflight checks
+        run: |
+          {
+            echo "### Preflight"
+            echo '```'
+            echo "--- PG_workingset in your tree:"
+            if git grep -q "PG_workingset" -- include/linux/page-flags.h; then
+              echo "found"
+            else
+              echo "NOT FOUND (series must add it)"
+            fi
+            echo "--- do_shrink_slab signature in your tree:"
+            grep -n -A4 "^static unsigned long do_shrink_slab" mm/vmscan.c || echo "not found"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Guard against unresolved conflict markers
+        if: inputs.dry_run != true
+        run: |
+          if git grep -n -E '^(<{7} |>{7} )' -- '*.c' '*.h' '*.S' '*Kconfig*'; then
+            echo "ERROR: unresolved conflict markers found, fix them first"
+            exit 1
+          fi
+          echo "No conflict markers found"
+
+      - name: Apply commits
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          : > "$OUT/applied.txt"
+
+          # Path limit and strip level for the reference kernel dir
+          REF_KDIR="${REF_KDIR%/}"
+          if [ -z "$REF_KDIR" ] || [ "$REF_KDIR" = "." ]; then
+            PATHSPEC=()
+            STRIP=1
+          else
+            PATHSPEC=(-- "$REF_KDIR")
+            depth=$(awk -F/ '{print NF}' <<< "$REF_KDIR")
+            STRIP=$((depth + 1))
+          fi
+          echo "Reference kernel dir: '${REF_KDIR:-.}' (git am -p$STRIP)"
+
+          # Resolve the commit range
+          if ! git cat-file -e "${FIRST}^{commit}" 2>/dev/null; then
+            echo "ERROR: first_commit '$FIRST' not found in the reference branch"
+            exit 1
+          fi
+          if [ -n "$LAST" ]; then
+            END="$LAST"
+          else
+            END="ref/$REF_BRANCH"
+          fi
+          RANGE="${FIRST}^..${END}"
+          echo "Range: $RANGE"
+
+          mapfile -t ARR < <(git rev-list --reverse --no-merges "$RANGE" "${PATHSPEC[@]}")
+          if [ "${#ARR[@]}" -eq 0 ]; then
+            echo "ERROR: no commits in range $RANGE (touching '${REF_KDIR:-.}')"
+            exit 1
+          fi
+          echo "Commits to apply: ${#ARR[@]}"
+
+          # Dry run: only list the commits
+          if [ "$DRY_RUN" = "true" ]; then
+            {
+              echo "### Dry run: ${#ARR[@]} commits in \`$RANGE\`"
+              echo '```'
+              for c in "${ARR[@]}"; do
+                git log -1 --format='%h %s' "$c"
+              done
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Write the stop summary: failed commit, reason, and where to resume
+          fail_summary() {
+            local sha="$1" title="$2" reason="$3" idx="$4"
+            local next="${ARR[$((idx+1))]:-}"
+            {
+              echo "### Stopped on \`$sha\`"
+              echo "$title"
+              echo
+              echo "$reason"
+              echo
+              echo "Applied before this point:"
+              sed 's/^/- /' "$OUT/applied.txt"
+              echo
+              if [ -n "$next" ]; then
+                echo "After fixing branch \`$WORK\`, rerun with first_commit ="
+                echo '```'
+                echo "$next"
+                echo '```'
+              else
+                echo "This was the last commit of the range."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          for i in "${!ARR[@]}"; do
+            c="${ARR[$i]}"
+            subject=$(git log -1 --format=%s "$c")
+            echo "=== [$((i+1))/${#ARR[@]}] Applying $c: $subject"
+
+            # Path-limited patch: only files under the reference kernel dir
+            # --full-index avoids ambiguous short blob ids during the 3-way fallback
+            git format-patch -1 --stdout --full-index "$c" "${PATHSPEC[@]}" > "$OUT/current.patch"
+            if [ ! -s "$OUT/current.patch" ]; then
+              echo "SKIP (nothing under kernel dir) $c $subject" | tee -a "$OUT/applied.txt"
+              continue
+            fi
+
+            # -p strips the reference kernel dir prefix, so paths land at the repo root
+            if out=$(git am -3 -p"$STRIP" < "$OUT/current.patch" 2>&1); then
+              echo "$out"
+              echo "OK $c $subject" >> "$OUT/applied.txt"
+              continue
+            fi
+            echo "$out"
+
+            # The change is already present in your tree
+            if grep -qE "Patch is empty|Patch already applied|No changes" <<< "$out"; then
+              echo "SKIP (already applied) $c $subject" | tee -a "$OUT/applied.txt"
+              git am --skip
+              continue
+            fi
+
+            git diff --name-only --diff-filter=U > "$OUT/conflicted_files.txt"
+
+            if [ ! -s "$OUT/conflicted_files.txt" ]; then
+              echo "ERROR: $c failed without conflict markers, it needs a manual port"
+              git am --abort
+              git push origin "$WORK"
+              fail_summary "$c" "$subject" "The patch did not apply, even with the 3-way fallback. Port it by hand." "$i"
+              exit 1
+            fi
+
+            echo "CONFLICT on $c, committing markers for manual fix"
+            git add -A
+            git am --continue
+            git commit --amend -m "CONFLICT: $c $subject (resolve markers, then rerun with the next first_commit)"
+            git push origin "$WORK"
+
+            files=$(sed 's/^/- /' "$OUT/conflicted_files.txt")
+            fail_summary "$c" "$subject" "Conflicted files (fix the markers on the branch):"$'\n'"$files" "$i"
+            exit 1
+          done
+
+          git push origin "$WORK"
+          {
+            echo "### All commits applied"
+            sed 's/^/- /' "$OUT/applied.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
