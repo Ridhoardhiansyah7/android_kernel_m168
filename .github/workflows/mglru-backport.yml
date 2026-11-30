@@ -62,8 +62,6 @@ jobs:
       FIRST: ${{ inputs.first_commit }}
       LAST: ${{ inputs.last_commit }}
       DRY_RUN: ${{ inputs.dry_run }}
-      # PAT with read access to the private reference repo (see repo secrets)
-      REF_TOKEN: ${{ secrets.REF_REPO_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -84,24 +82,10 @@ jobs:
             git checkout -B "$WORK" "origin/$BASE"
           fi
 
-          if [ -z "$REF_TOKEN" ]; then
-            echo "ERROR: secret REF_REPO_TOKEN is empty or missing"
-            echo "The reference repo is private and the default GITHUB_TOKEN cannot read it"
-            exit 1
-          fi
-
-          # The remote URL stays clean, the token is only passed for this fetch
+          # The reference repo is public, so no token is needed
           git remote add ref "$REF_REPO" 2>/dev/null || git remote set-url ref "$REF_REPO"
-          B64=$(printf 'x-access-token:%s' "$REF_TOKEN" | base64 -w0)
-          echo "::add-mask::$B64"
-
-          # actions/checkout already sets an Authorization header for github.com
-          # (GITHUB_TOKEN). The empty -c value clears it so only the PAT is sent.
           echo "Fetching reference branch (this can take a few minutes)"
-          git \
-            -c "http.https://github.com/.extraheader=" \
-            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $B64" \
-            fetch --no-tags ref "+refs/heads/$REF_BRANCH:refs/remotes/ref/$REF_BRANCH"
+          git fetch --no-tags ref "+refs/heads/$REF_BRANCH:refs/remotes/ref/$REF_BRANCH"
 
       - name: Preflight checks
         run: |
