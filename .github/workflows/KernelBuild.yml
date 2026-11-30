@@ -30,8 +30,6 @@ jobs:
     env:
       ARCH: arm64
       KERNEL_ROOT: ${{ github.workspace }}
-      TZ: Asia/Jakarta
-      KBUILD_BUILD_USER: 'Aflahal'
 
       # Ccache Flags
       USE_CCACHE: 1
@@ -158,21 +156,6 @@ jobs:
           echo "[INFO] Configuring ccache..."
           ccache -M 5G
           ccache -z
-
-      - name: Set build metadata
-        run: |
-          set -euo pipefail
-          echo "[INFO]: Setting up build metadata..."
-          
-          BUILD_HOST="$(. /etc/os-release && echo "${NAME// /}-${VERSION_ID}")"
-          BUILD_TIMESTAMP="$(LC_ALL=C date '+%a %b %d %T %Z %Y')"
-
-          echo "KBUILD_BUILD_HOST=$BUILD_HOST" >> "$GITHUB_ENV"
-          echo "KBUILD_BUILD_TIMESTAMP=$BUILD_TIMESTAMP" >> "$GITHUB_ENV"
-
-          echo "--> KBUILD_BUILD_USER      = $KBUILD_BUILD_USER"
-          echo "--> KBUILD_BUILD_HOST      = $BUILD_HOST"
-          echo "--> KBUILD_BUILD_TIMESTAMP = $BUILD_TIMESTAMP"
 
       - name: Write Shared Make Arguments
         run: |
