@@ -21,7 +21,7 @@ on:
     inputs:
       base_branch:
         description: "Branch the work branch is created from (first run only)"
-        default: MGLRU
+        default: 4.14.199
       work_branch:
         description: "Branch that receives the commits"
         default: MGLRU-test
@@ -68,7 +68,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.base_branch }}
           fetch-depth: 0
 
       - name: Prepare work branch and reference remote
@@ -82,7 +81,7 @@ jobs:
             git checkout -B "$WORK" "origin/$WORK"
           else
             echo "Creating work branch '$WORK' from '$BASE'"
-            git checkout -B "$WORK"
+            git checkout -B "$WORK" "origin/$BASE"
           fi
 
           if [ -z "$REF_TOKEN" ]; then
