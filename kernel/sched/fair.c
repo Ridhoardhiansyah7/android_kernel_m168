@@ -166,8 +166,8 @@ static inline u32 calc_burst_penalty(u64 burst_time) {
 	return min(MAX_BURST_PENALTY, scaled_penalty);
 }
 
-static inline u64 scale_slice(u64 delta, struct sched_entity *se) {
-	return mul_u64_u32_shr(delta, sched_prio_to_wmult[se->burst_score], 22);
+static inline u64 scale_slice(u64 delta, struct task_struct *p) {
+	return mul_u64_u32_shr(delta, sched_prio_to_wmult[p->bore.burst_score], 22);
 }
 
 
