@@ -172,12 +172,13 @@ static inline u64 scale_slice(u64 delta, struct sched_entity *se) {
 
 
 /* Declaration only; the body lives below, after entity_is_task()/task_of() */
-static void update_burst_score(struct sched_entity *se);
+static void update_burst_score(struct task_struct *p);
 
-static void update_burst_penalty(struct sched_entity *se) {
-	se->curr_burst_penalty = calc_burst_penalty(se->burst_time);
-	se->burst_penalty = max(se->prev_burst_penalty, se->curr_burst_penalty);
-	update_burst_score(se);
+static void update_burst_penalty(struct task_struct *p) {
+	struct bore_ctx *b = &p->bore;
+	b->curr_burst_penalty = calc_burst_penalty(b->burst_time);
+	b->burst_penalty = max(b->prev_burst_penalty, b->curr_burst_penalty);
+	update_burst_score(p);
 }
 
 static inline u32 binary_smooth(u32 new, u32 old) {
@@ -187,12 +188,13 @@ static inline u32 binary_smooth(u32 new, u32 old) {
     old - (-increment >> (int)sched_burst_smoothness_short);
 }
 
-static void restart_burst(struct sched_entity *se) {
-	se->burst_penalty = se->prev_burst_penalty =
-		binary_smooth(se->curr_burst_penalty, se->prev_burst_penalty);
-	se->curr_burst_penalty = 0;
-	se->burst_time = 0;
-	update_burst_score(se);
+static void restart_burst(struct task_struct *p) {
+	struct bore_ctx *b = &p->bore;
+	b->burst_penalty = b->prev_burst_penalty =
+		binary_smooth(b->curr_burst_penalty, b->prev_burst_penalty);
+	b->curr_burst_penalty = 0;
+	b->burst_time = 0;
+	update_burst_score(p);
 }
 #endif // CONFIG_SCHED_BORE
 
@@ -925,22 +927,18 @@ static void update_tg_load_avg(struct cfs_rq *cfs_rq, int force)
 #endif /* CONFIG_SMP */
 
 #ifdef CONFIG_SCHED_BORE
-static void update_burst_score(struct sched_entity *se)
+static void update_burst_score(struct task_struct *p)
 {
-	struct task_struct *p;
+	struct bore_ctx *b = &p->bore;
 	u8 prio, prev_prio, new_prio;
 
-	if (!entity_is_task(se))
-		return;
-
-	p = task_of(se);
 	prio = p->static_prio - MAX_RT_PRIO;
-	prev_prio = min_t(u8, 39, prio + se->burst_score);
+	prev_prio = min_t(u8, 39, prio + b->burst_score);
 
 	/* Force score to 0 when BORE is disabled so weights return to static_prio */
-	se->burst_score = sched_bore ? se->burst_penalty >> 2 : 0;
+	b->burst_score = sched_bore ? b->burst_penalty >> 2 : 0;
 
-	new_prio = min_t(u8, 39, prio + se->burst_score);
+	new_prio = min_t(u8, 39, prio + b->burst_score);
 	if (new_prio != prev_prio)
 		reweight_task(p, new_prio);
 }
@@ -978,8 +976,12 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	schedstat_add(cfs_rq->exec_clock, delta_exec);
 
 #ifdef CONFIG_SCHED_BORE
-	curr->burst_time += delta_exec;
-	update_burst_penalty(curr);
+	if (entity_is_task(curr)) {
+		struct task_struct *bp = task_of(curr);
+
+		bp->bore.burst_time += delta_exec;
+		update_burst_penalty(bp);
+	}
 	curr->vruntime += max(1ULL, calc_delta_fair(delta_exec, curr));
 #else // !CONFIG_SCHED_BORE
 	curr->vruntime += calc_delta_fair(delta_exec, curr);
@@ -5559,7 +5561,7 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		cfs_rq = cfs_rq_of(se);
 		if (cfs_rq->curr == se)
 			update_curr(cfs_rq);
-		restart_burst(se);
+		restart_burst(p);
 	}
 #endif // CONFIG_SCHED_BORE
 
@@ -8687,7 +8689,7 @@ static void yield_task_fair(struct rq *rq)
 	 */
 	update_curr(cfs_rq);
 #ifdef CONFIG_SCHED_BORE
-	restart_burst(se);
+	restart_burst(curr);
 	if (unlikely(rq->nr_running == 1))
 		return;
 
@@ -11936,7 +11938,7 @@ static void task_fork_fair(struct task_struct *p)
 	}
 
 #ifdef CONFIG_SCHED_BORE
-	update_burst_score(se);
+	update_burst_score(p);
 #endif // CONFIG_SCHED_BORE
 
 	place_entity(cfs_rq, se, 1);
