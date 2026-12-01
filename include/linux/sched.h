@@ -1306,9 +1306,10 @@ struct task_struct {
 	/* CPU-specific state of this task: */
 	struct thread_struct		thread;
 
-	/* BORE state, keep this at the very end so no existing offset shifts */
+#ifdef CONFIG_SCHED_BORE
+/* BORE state, keep this at the very end so no existing offset shifts */
 	struct bore_ctx			bore;
-
+#endif //CONFIG_SCHED_BORE
 	/*
 	 * WARNING: on x86, 'thread_struct' contains a variable-sized
 	 * structure.  It *MUST* be at the end of 'task_struct'.
