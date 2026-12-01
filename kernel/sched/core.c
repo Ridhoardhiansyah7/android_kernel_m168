@@ -2283,12 +2283,12 @@ extern uint sched_burst_fork_atavistic;
 extern uint sched_burst_cache_lifetime;
 
 static void __init sched_init_bore(void) {
-	init_task.se.burst_time = 0;
-	init_task.se.prev_burst_penalty = 0;
-	init_task.se.curr_burst_penalty = 0;
-	init_task.se.burst_penalty = 0;
-	init_task.se.burst_score = 0;
-	init_task.se.child_burst_last_cached = 0;
+	init_task.bore.burst_time = 0;
+	init_task.bore.prev_burst_penalty = 0;
+	init_task.bore.curr_burst_penalty = 0;
+	init_task.bore.burst_penalty = 0;
+	init_task.bore.burst_score = 0;
+	init_task.bore.child_burst_last_cached = 0;
 }
 
 void inline sched_fork_bore(struct task_struct *p) {
@@ -2332,7 +2332,7 @@ static inline void update_child_burst_direct(struct task_struct *p, u64 now) {
 	list_for_each_entry(child, &p->children, sibling) {
 		if (!task_is_inheritable(child)) continue;
 		cnt++;
-		sum += child->se.burst_penalty;
+		sum += child->bore.burst_penalty;
 	}
 
 	__update_child_burst_cache(p, cnt, sum, now);
@@ -2343,7 +2343,7 @@ static inline u8 __inherit_burst_direct(struct task_struct *p, u64 now) {
 	if (child_burst_cache_expired(parent, now))
 		update_child_burst_direct(parent, now);
 
-	return parent->se.child_burst;
+	return parent->bore.child_burst;
 }
 
 static void update_child_burst_topological(
