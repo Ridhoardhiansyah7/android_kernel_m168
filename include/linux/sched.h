@@ -490,6 +490,17 @@ struct sched_statistics {
 #endif
 };
 
+struct bore_ctx {
+	u64				burst_time;
+	u8				prev_burst_penalty;
+	u8				curr_burst_penalty;
+	u8				burst_penalty;
+	u8				burst_score;
+	u8				child_burst;
+	u32				child_burst_cnt;
+	u64				child_burst_last_cached;
+};
+
 struct sched_entity {
 	/* For load-balancing: */
 	struct load_weight		load;
@@ -503,16 +514,6 @@ struct sched_entity {
 	u64				prev_sum_exec_runtime;
 	u64				s_sum_exec_runtime;
 	u64				b_sum_exec_runtime;
-#ifdef CONFIG_SCHED_BORE
-	u64				burst_time;
-	u8				prev_burst_penalty;
-	u8				curr_burst_penalty;
-	u8				burst_penalty;
-	u8				burst_score;
-	u8				child_burst;
-	u32				child_burst_cnt;
-	u64				child_burst_last_cached;
-#endif // CONFIG_SCHED_BORE
 	u64				nr_migrations;
 
 	struct sched_statistics		statistics;
@@ -1304,6 +1305,9 @@ struct task_struct {
 
 	/* CPU-specific state of this task: */
 	struct thread_struct		thread;
+
+	/* BORE state, keep this at the very end so no existing offset shifts */
+	struct bore_ctx			bore;
 
 	/*
 	 * WARNING: on x86, 'thread_struct' contains a variable-sized
