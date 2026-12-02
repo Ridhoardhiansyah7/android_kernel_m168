@@ -678,7 +678,7 @@ static void sprd_crtc_atomic_enable(struct drm_crtc *crtc,
 				   struct drm_crtc_state *old_state)
 {
 	struct sprd_dpu *dpu = crtc_to_dpu(crtc);
-	static bool is_enabled = true;
+	static bool is_enabled = false;
 
 	DRM_INFO("%s()\n", __func__);
 
