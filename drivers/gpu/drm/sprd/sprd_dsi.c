@@ -137,7 +137,6 @@ static void sprd_dsi_encoder_enable(struct drm_encoder *encoder)
 	struct sprd_dpu *dpu = crtc_to_dpu(encoder->crtc);
 	struct sprd_panel *panel = NULL;
 	static bool is_enabled = false;
-	static bool first_init = true;
 
 	DRM_INFO("%s(last_dpms=%d, dpms=%d)\n",
 			__func__, dsi->ctx.last_dpms, dsi->ctx.dpms);
@@ -172,15 +171,6 @@ static void sprd_dsi_encoder_enable(struct drm_encoder *encoder)
 		mutex_unlock(&dsi_lock);
 		return;
 	}
-
-	/* first enable after boot: the DPU may still be running from the
-	 * bootloader, stop it before DSI/DPHY re-init like the disable path
-	 */
-	if (first_init) {
-		first_init = false;
-		sprd_dpu_stop(dpu);
-	}
-
  	pm_runtime_get_sync(dsi->dev.parent);
 
 	sprd_dsi_resume(dsi);
