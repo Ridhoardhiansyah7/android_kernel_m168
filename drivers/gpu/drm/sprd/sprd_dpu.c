@@ -678,7 +678,8 @@ static void sprd_crtc_atomic_enable(struct drm_crtc *crtc,
 				   struct drm_crtc_state *old_state)
 {
 	struct sprd_dpu *dpu = crtc_to_dpu(crtc);
-	static bool is_enabled = false;
+	static bool is_enabled = true;
+	static bool first_enable = true;
 
 	DRM_INFO("%s()\n", __func__);
 
@@ -699,6 +700,16 @@ static void sprd_crtc_atomic_enable(struct drm_crtc *crtc,
 	}
 	else
 		pm_runtime_get_sync(dpu->dev.parent);
+
+	/* cold boot: the DPU may still be streaming the bootloader logo
+	 * (is_stopped == false). Stop it before dpu_init()/dpu_clk_init()
+	 * reprogram its registers and the dpi clock.
+	 */
+	if (first_enable) {
+		first_enable = false;
+		if (!dpu->ctx.is_stopped && dpu->core && dpu->core->stop)
+			dpu->core->stop(&dpu->ctx);
+	}
 
 	if (strcmp(dpu->ctx.version, "dpu-r6p0"))
 		sprd_dpu_resume(dpu);
