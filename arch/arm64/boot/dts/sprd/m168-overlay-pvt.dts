@@ -98,7 +98,7 @@
 				compatible = "simple-battery";
 				charge-full-design-microamp-hours = <4951000>;
 				charge-term-current-microamp = <60000>;
-				constant_charge_current_max_microamp = <1560000>;
+				constant_charge_current_max_microamp = <1800000>;
 				constant_charge_voltage_max_microvolt = <4400000>;
 				factory-internal-resistance-micro-ohms = <134000>;
 				voltage-min-design-microvolt = <3455000>;
@@ -120,7 +120,7 @@
 				capacity-temp-table = <50 100>, <25 100>, <10 100>, <0 96>, <(-10) 92>, <(-20) 78>;
 				resistance-temp-table = <50 100>, <25 100>, <10 177>, <0 809>, <(-10) 903>, <(-20) 1002>;
 				charge-sdp-current-microamp = <500000 500000>;
-				charge-dcp-current-microamp = <1560000 1600000>;
+				charge-dcp-current-microamp = <1800000 1900000>;
 				charge-cdp-current-microamp = <1300000 1300000>;
 				charge-unknown-current-microamp = <500000 500000>;
 			};
@@ -172,7 +172,9 @@
 				/* drop voltage in microVolts to restart charging */
 				cm-charge-voltage-drop = <700000>;
 				cm-dcp-jeita-temp-table = <1000 1020 0 4400000>, <1050 1060 500000 4400000>, <1120 1140 1400000 4400000>,
-					<1450 1430 1560000 4400000>, <1550 1530 1560000 4200000>;
+					<1450 1430 1800000 4400000>, /* normal temp: 1.56A -> 1.8A */
+					<1550 1530 1560000 4200000>; /* warm row: keep at 1.56A */
+
 				cm-sdp-jeita-temp-table = <1000 1020 0 4400000>, <1050 1060 500000 4400000>, <1120 1140 500000 4400000>,
 					<1450 1430 500000 4400000>, <1550 1530 500000 4200000>;
 				cm-cdp-jeita-temp-table = <1000 1020 0 4400000>, <1050 1060 500000 4400000>, <1120 1140 1400000 4400000>,
