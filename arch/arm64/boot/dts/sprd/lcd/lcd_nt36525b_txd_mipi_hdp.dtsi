@@ -17,7 +17,7 @@
 					sprd,dsi-lane-number = <4>;
 					sprd,dsi-color-format = "rgb888";
 
-					sprd,phy-bit-clock = <1000000>;	/* kbps */
+					sprd,phy-bit-clock = <1100000>;	/* kbps */
 					sprd,phy-escape-clock = <20000>;/* kHz */
 					//sprd,power-gpio-delay = <20>;/* ms */
 
@@ -137,10 +137,10 @@
 							clock-frequency = <128000000>;
 							hactive = <720>;
 							vactive = <1600>;
-							hback-porch = <60>;
-							hfront-porch = <67>;
+							hback-porch = <40>;
+							hfront-porch = <43>;
 							vback-porch = <252>;
-							vfront-porch = <12>;
+							vfront-porch = <121>;
 							hsync-len = <7>;
 							vsync-len = <2>;
 						};
